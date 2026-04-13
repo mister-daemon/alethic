@@ -45,10 +45,9 @@ function spawnWslPython(scriptName: string) {
   const wslCwd = toWslPath(process.cwd());
   const pythonCmd = resolveWslPythonCommand();
   const { supabaseUrl, supabaseKey } = resolveSupabaseEnv();
-  const localRelayCandidates = [
-    "http://localhost:3000/api/tarpit-event",
-    "http://host.docker.internal:3000/api/tarpit-event",
-  ].join(",");
+  // Disabled by default for WSL -> Windows localhost mismatch.
+  // Set LOCAL_EVENT_API in env to re-enable explicit relay targets.
+  const localRelayCandidates = (process.env.LOCAL_EVENT_API ?? "").trim();
   const bashCommand =
     `cd ${shQuote(wslCwd)} && ` +
     `export ` +
