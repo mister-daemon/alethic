@@ -4,9 +4,10 @@
  */
 
 import { useEffect, useState } from 'react';
-import { supabase } from './lib/supabase';
+import { supabase } from './utils/supabase';
 import { Shield, AlertTriangle, Activity, Terminal, Lock, WifiOff, Server } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import { Toaster, toast } from 'sonner';
 
 interface TarpitEvent {
   id: number;
@@ -22,6 +23,9 @@ export default function App() {
   const [isConnected, setIsConnected] = useState(false);
   const [lastAlert, setLastAlert] = useState<TarpitEvent | null>(null);
   const [isSimulating, setIsSimulating] = useState(false);
+  const [isClearingAlerts, setIsClearingAlerts] = useState(false);
+  const [systemLoad, setSystemLoad] = useState(42);
+  const [activeTraps, setActiveTraps] = useState(12);
 
   const triggerAttack = async () => {
     setIsSimulating(true);
@@ -45,8 +49,79 @@ export default function App() {
     }
   };
 
+  const clearAlerts = async () => {
+    setIsClearingAlerts(true);
+    try {
+      const { error } = await supabase.from('tarpit_events').delete().neq('id', 0);
+      if (error) {
+        throw error;
+      }
+      setEvents([]);
+      setLastAlert(null);
+      toast.success('Alerts and event log cleared');
+    } catch (error) {
+      console.error('Failed to clear alerts:', error);
+      toast.error('Failed to clear alerts');
+    } finally {
+      setIsClearingAlerts(false);
+    }
+  };
+
+  const formatTimestamp = (isoTimestamp: string) => {
+    const date = new Date(isoTimestamp);
+    if (Number.isNaN(date.getTime())) {
+      return 'Invalid date';
+    }
+    const datePart = date.toLocaleDateString(undefined, {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+    const timePart = date.toLocaleTimeString(undefined, {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: true,
+    });
+    return `${datePart}, ${timePart}`;
+  };
+
   useEffect(() => {
-    // Assume connected on initial mount attempt
+    const interval = setInterval(() => {
+      setSystemLoad((previous) => {
+        const jitter = (Math.random() - 0.5) * 8;
+        return Math.min(98, Math.max(18, Number((previous + jitter).toFixed(1))));
+      });
+
+      setActiveTraps((previous) => {
+        const change = Math.random() > 0.6 ? (Math.random() > 0.5 ? 1 : -1) : 0;
+        const baseline = 10 + Math.floor(events.length / 15);
+        return Math.min(24, Math.max(6, previous + change + (baseline > previous ? 1 : 0)));
+      });
+    }, 1800);
+
+    return () => clearInterval(interval);
+  }, [events.length]);
+
+  useEffect(() => {
+    const getEvents = async () => {
+      const { data, error } = await supabase
+        .from('tarpit_events')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(100);
+
+      if (error) {
+        console.error('Failed to fetch initial events:', error);
+        return;
+      }
+
+      if (data) {
+        setEvents(data as TarpitEvent[]);
+      }
+    };
+
+    void getEvents();
     setIsConnected(true);
 
     const channel = supabase
@@ -64,6 +139,10 @@ export default function App() {
           setEvents((prevEvents) => [newEvent, ...prevEvents]);
           if (newEvent.event_type === 'ALERT') {
             setLastAlert(newEvent);
+            toast.error(`Threat detected on ${newEvent.hostname || 'unknown host'}`, {
+              description: 'Containment protocol engaged',
+              duration: 5000,
+            });
           }
         }
       )
@@ -85,6 +164,17 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#0a0a0a] text-[#ededed] font-sans selection:bg-red-500/30 overflow-hidden relative">
+      <Toaster
+        position="top-right"
+        richColors
+        closeButton
+        toastOptions={{
+          style: {
+            background: '#2b0000',
+            border: '1px solid rgba(239, 68, 68, 0.4)',
+          },
+        }}
+      />
       <div className="scanline pointer-events-none" />
       
       {/* Header */}
@@ -160,9 +250,9 @@ export default function App() {
               <Activity className="w-4 h-4 text-[#888]" />
               <span className="text-[10px] uppercase tracking-widest text-[#888] font-mono">System Load</span>
             </div>
-            <div className="text-3xl font-mono font-light tracking-tighter">0.42%</div>
+            <div className="text-3xl font-mono font-light tracking-tighter">{systemLoad.toFixed(1)}%</div>
             <div className="mt-2 h-1 bg-[#262626] rounded-full overflow-hidden">
-              <div className="h-full bg-green-500 w-[42%]" />
+              <div className="h-full bg-green-500 transition-all duration-500" style={{ width: `${systemLoad}%` }} />
             </div>
           </div>
 
@@ -171,7 +261,7 @@ export default function App() {
               <Lock className="w-4 h-4 text-[#888]" />
               <span className="text-[10px] uppercase tracking-widest text-[#888] font-mono">Active Traps</span>
             </div>
-            <div className="text-3xl font-mono font-light tracking-tighter">12</div>
+            <div className="text-3xl font-mono font-light tracking-tighter">{activeTraps}</div>
             <p className="text-[10px] text-[#555] mt-2 uppercase">Monitoring sparse files...</p>
           </div>
 
@@ -195,7 +285,20 @@ export default function App() {
                 <Terminal className="w-4 h-4 text-green-500" />
                 <h3 className="text-xs font-bold uppercase tracking-widest">Live Event Log</h3>
               </div>
-              <span className="text-[10px] font-mono text-[#555]">Real-time stream active</span>
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={clearAlerts}
+                  disabled={isClearingAlerts}
+                  className={`px-3 py-1 text-[10px] uppercase font-bold rounded border transition-all ${
+                    isClearingAlerts
+                      ? 'bg-[#262626] border-[#333] text-[#666] cursor-not-allowed'
+                      : 'bg-red-500/10 border-red-500/30 text-red-400 hover:bg-red-500/20'
+                  }`}
+                >
+                  {isClearingAlerts ? 'Clearing...' : 'Clear Alerts'}
+                </button>
+                <span className="text-[10px] font-mono text-[#555]">Real-time stream active</span>
+              </div>
             </div>
             
             <div className="flex-1 overflow-y-auto p-0 font-mono text-sm">
@@ -217,7 +320,7 @@ export default function App() {
                         animate={{ opacity: 1, x: 0 }}
                         className={`border-b border-[#262626]/50 hover:bg-white/[0.02] transition-colors ${event.event_type === 'ALERT' ? 'text-red-400 bg-red-500/5' : ''}`}
                       >
-                        <td className="p-4 text-xs opacity-60">{new Date(event.created_at).toLocaleTimeString()}</td>
+                        <td className="p-4 text-xs opacity-60">{formatTimestamp(event.created_at)}</td>
                         <td className="p-4">
                           <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${event.event_type === 'ALERT' ? 'bg-red-500 text-white' : 'bg-[#262626] text-[#888]'}`}>
                             {event.event_type}
