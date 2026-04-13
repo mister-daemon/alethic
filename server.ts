@@ -5,6 +5,7 @@ import fs from "fs";
 import { fileURLToPath } from "url";
 import dotenv from "dotenv";
 import { spawn } from "child_process";
+import { createClient } from "@supabase/supabase-js";
 
 // Load environment variables (.env.local first, then .env)
 const envLocalPath = path.resolve(process.cwd(), ".env.local");
@@ -33,17 +34,28 @@ function resolveWslPythonCommand() {
   return "python3";
 }
 
+function resolveSupabaseEnv() {
+  const supabaseUrl = process.env.VITE_SUPABASE_URL ?? "";
+  const supabaseKey = process.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? "";
+
+  return { supabaseUrl, supabaseKey };
+}
+
 function spawnWslPython(scriptName: string) {
   const wslCwd = toWslPath(process.cwd());
   const pythonCmd = resolveWslPythonCommand();
-  const supabaseUrl = process.env.VITE_SUPABASE_URL ?? process.env.SUPABASE_URL ?? "";
-  const supabaseKey = process.env.VITE_SUPABASE_ANON_KEY ?? process.env.SUPABASE_KEY ?? "";
+  const { supabaseUrl, supabaseKey } = resolveSupabaseEnv();
+  const localRelayCandidates = [
+    "http://localhost:3000/api/tarpit-event",
+    "http://host.docker.internal:3000/api/tarpit-event",
+  ].join(",");
   const bashCommand =
     `cd ${shQuote(wslCwd)} && ` +
-    `export VITE_SUPABASE_URL=${shQuote(supabaseUrl)} ` +
-    `VITE_SUPABASE_ANON_KEY=${shQuote(supabaseKey)} ` +
-    `SUPABASE_URL=${shQuote(supabaseUrl)} ` +
-    `SUPABASE_KEY=${shQuote(supabaseKey)} && ` +
+    `export ` +
+    `LOCAL_EVENT_API=${shQuote(localRelayCandidates)} ` +
+    `VITE_SUPABASE_URL=${shQuote(supabaseUrl)} ` +
+    `VITE_SUPABASE_PUBLISHABLE_KEY=${shQuote(supabaseKey)} ` +
+    `&& ` +
     `${shQuote(pythonCmd)} -u ${shQuote(scriptName)}`;
   console.log(`[*] Running in WSL: ${bashCommand}`);
 
@@ -55,8 +67,27 @@ function spawnWslPython(scriptName: string) {
 async function startServer() {
   const app = express();
   const PORT = 3000;
+  const { supabaseUrl, supabaseKey } = resolveSupabaseEnv();
+  const supabase =
+    supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
 
   app.use(express.json());
+
+  app.post("/api/tarpit-event", async (req, res) => {
+    if (!supabase) {
+      res.status(500).json({ error: "Supabase client not configured" });
+      return;
+    }
+
+    const payload = req.body;
+    const { error } = await supabase.from("tarpit_events").insert(payload);
+    if (error) {
+      res.status(500).json({ error: error.message, details: error.details });
+      return;
+    }
+
+    res.json({ status: "ok" });
+  });
 
   // API Route: Trigger Ransomware Simulation (Python)
   app.post("/api/simulate-attack", async (req, res) => {

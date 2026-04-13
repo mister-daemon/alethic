@@ -1,5 +1,5 @@
 {
-  "name": "Aletic V1.0",
+  "name": "Alethic V1.0",
   "description": "Active Defense against double-extortion ransomware using deception (tarpits) and automated containment (network kill switch).",
   "requestFramePermissions": []
 }
