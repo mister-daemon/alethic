@@ -13,3 +13,35 @@ CREATE TABLE IF NOT EXISTS tarpit_events (
 
 -- Enable Realtime for this table
 ALTER PUBLICATION supabase_realtime ADD TABLE tarpit_events;
+
+-- Allow dashboard reads and agent inserts when using anon key
+ALTER TABLE tarpit_events ENABLE ROW LEVEL SECURITY;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename = 'tarpit_events'
+      AND policyname = 'anon_read_tarpit_events'
+  ) THEN
+    CREATE POLICY anon_read_tarpit_events
+      ON tarpit_events
+      FOR SELECT
+      TO anon
+      USING (true);
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename = 'tarpit_events'
+      AND policyname = 'anon_insert_tarpit_events'
+  ) THEN
+    CREATE POLICY anon_insert_tarpit_events
+      ON tarpit_events
+      FOR INSERT
+      TO anon
+      WITH CHECK (true);
+  END IF;
+END $$;

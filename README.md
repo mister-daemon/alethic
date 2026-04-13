@@ -11,6 +11,6 @@
 
 1. Install dependencies:
    `npm install`
-2. Set environment values in `.env.local` (copy from `.env.example`)
+2. Set environment values in `.env.local`
 3. Run the app:
    `npm run dev`

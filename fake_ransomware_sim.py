@@ -2,31 +2,15 @@ import os
 import time
 
 # --- CONFIGURATION ---
-TARGET_DIR = "demo_target"
+TARGET_DIR = os.getenv("TARGET_DIR", "demo_target")
 EXT = ".locked"
 
-def setup_demo():
-    """Create a folder with some dummy files for the simulation."""
-    if not os.path.exists(TARGET_DIR):
-        os.makedirs(TARGET_DIR)
-    
-    files = [
-        "backup_2023.zip",
-        "passwords.txt",
-        "client_list.csv",
-        "internal_memo.docx",
-        "budget_plan.xlsx"
-    ]
-    
-    for f in files:
-        with open(os.path.join(TARGET_DIR, f), "w") as doc:
-            doc.write("This is a dummy file for ransomware simulation.")
-    
-    print(f"[*] Demo environment ready in ./{TARGET_DIR}")
-
 def simulate_attack():
-    """Simulate ransomware behavior: sort alphabetically and 'encrypt'."""
-    print("[!] Starting Ransomware Simulation...")
+    """Encrypt files in target directory and the bait file."""
+    print(f"[!] Starting attack in ./{TARGET_DIR} ...")
+    if not os.path.isdir(TARGET_DIR):
+        print(f"[!] TARGET_DIR does not exist: {TARGET_DIR}")
+        return
     
     # Get files in target dir
     files = sorted(os.listdir(TARGET_DIR))
@@ -56,6 +40,5 @@ def simulate_attack():
         time.sleep(0.3)
 
 if __name__ == "__main__":
-    setup_demo()
     simulate_attack()
-    print("[*] Simulation complete.")
+    print("[*] Attack run complete.")

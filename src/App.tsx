@@ -23,14 +23,14 @@ export default function App() {
   const [lastAlert, setLastAlert] = useState<TarpitEvent | null>(null);
   const [isSimulating, setIsSimulating] = useState(false);
 
-  const triggerSimulation = async () => {
+  const triggerAttack = async () => {
     setIsSimulating(true);
     try {
       const response = await fetch('/api/simulate-attack', { method: 'POST' });
       const data = await response.json();
-      console.log('Simulation triggered:', data);
+      console.log('Attack triggered:', data);
     } catch (error) {
-      console.error('Failed to trigger simulation:', error);
+      console.error('Failed to trigger attack:', error);
     } finally {
       setTimeout(() => setIsSimulating(false), 2000);
     }
@@ -46,38 +46,40 @@ export default function App() {
   };
 
   useEffect(() => {
-    // Initial fetch
-    const fetchEvents = async () => {
-      const { data, error } = await supabase
-        .from('tarpit_events')
-        .select('*')
-        .order('created_at', { ascending: false })
-        .limit(10);
-      
-      if (data) {
-        setEvents(data);
-        setIsConnected(true);
-      }
-      if (error) console.error('Error fetching events:', error);
-    };
+    // Assume connected on initial mount attempt
+    setIsConnected(true);
 
-    fetchEvents();
-
-    // Real-time subscription
-    const subscription = supabase
-      .channel('tarpit_events_realtime')
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'tarpit_events' }, (payload) => {
-        const newEvent = payload.new as TarpitEvent;
-        setEvents((prev) => [newEvent, ...prev].slice(0, 10));
-        if (newEvent.event_type === 'ALERT') {
-          setLastAlert(newEvent);
-          // Play alert sound or trigger visual effect
+    const channel = supabase
+      .channel('schema-db-changes')
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'tarpit_events',
+        },
+        (payload) => {
+          // Append new event without refreshing
+          const newEvent = payload.new as TarpitEvent;
+          setEvents((prevEvents) => [newEvent, ...prevEvents]);
+          if (newEvent.event_type === 'ALERT') {
+            setLastAlert(newEvent);
+          }
         }
-      })
-      .subscribe();
+      )
+      .subscribe((status) => {
+        // Handle network drops gracefully
+        if (status === 'SUBSCRIBED') {
+          setIsConnected(true);
+        } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          console.warn(`WebSocket status: ${status}. Supabase disconnected.`);
+          setIsConnected(false); // This updates your UI dot to red
+        }
+      });
 
+    // Cleanup on unmount
     return () => {
-      supabase.removeChannel(subscription);
+      void supabase.removeChannel(channel);
     };
   }, []);
 
@@ -105,11 +107,11 @@ export default function App() {
             Deploy Agent
           </button>
           <button 
-            onClick={triggerSimulation}
+            onClick={triggerAttack}
             disabled={isSimulating}
             className={`px-3 py-1 border text-[10px] uppercase font-bold rounded transition-all ${isSimulating ? 'bg-red-500/50 border-red-500 text-white cursor-not-allowed' : 'bg-red-500/10 border-red-500/30 text-red-500 hover:bg-red-500/20'}`}
           >
-            {isSimulating ? 'Simulation Running...' : 'Trigger Attack Sim'}
+            {isSimulating ? 'Attack Running...' : 'Trigger Attack'}
           </button>
           <div className="flex items-center gap-2">
             <div className={`w-2 h-2 rounded-full ${isConnected ? 'bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.5)]' : 'bg-red-500'}`} />
