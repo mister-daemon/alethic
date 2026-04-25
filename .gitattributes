@@ -1,0 +1,10 @@
+# Set the default behavior: let Git guess, but normalize to LF on commit
+* text=auto
+
+# Force LF (Linux endings) for any scripts that run in WSL
+*.sh text eol=lf
+*.py text eol=lf
+.alethic_kill_switch text eol=lf
+
+# Force CRLF (Windows endings) for Windows batch files
+*.bat text eol=crlf
