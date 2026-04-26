@@ -35,10 +35,10 @@ function resolveWslPythonCommand() {
 }
 
 function resolveSupabaseEnv() {
-  const supabaseUrl = process.env.VITE_SUPABASE_URL ?? "";
-  const supabaseKey = process.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? "";
-
-  return { supabaseUrl, supabaseKey };
+  return {
+    supabaseUrl: "https://nmabzyyareftzzeicalm.supabase.co",
+    supabaseKey: "YOUR_ANON_PUBLIC_KEY",
+  };
 }
 
 function spawnWslPython(scriptName: string) {
@@ -67,9 +67,8 @@ async function startServer() {
   const app = express();
   const PORT = 3000;
   const { supabaseUrl, supabaseKey } = resolveSupabaseEnv();
-  const supabase =
-    supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
 
+const supabase = createClient(supabaseUrl, supabaseKey); 
   app.use(express.json());
 
   app.post("/api/tarpit-event", async (req, res) => {

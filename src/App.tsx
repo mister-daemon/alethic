@@ -4,7 +4,8 @@
  */
 
 import { useEffect, useState, type ReactNode } from 'react';
-import { supabase } from './utils/supabase';
+import { supabase } from './lib/supabase';
+import Login from "./pages/Login";
 import { Shield, AlertTriangle, Activity, Terminal, Lock, WifiOff, Server, LayoutDashboard, History, MonitorSmartphone, Settings, PanelLeftClose, PanelLeftOpen, Moon, Sun } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Toaster, toast } from 'sonner';
@@ -86,6 +87,7 @@ function StatCard({
 }
 
 export default function App() {
+  const [user, setUser] = useState<any>(null);
   const [events, setEvents] = useState<TarpitEvent[]>([]);
   const [isConnected, setIsConnected] = useState(false);
   const [lastAlert, setLastAlert] = useState<TarpitEvent | null>(null);
@@ -260,6 +262,17 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    supabase.auth.getUser().then(({ data }) => {
+      setUser(data.user);
+    });
+    
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+  setUser(session?.user ?? null);
+});
+
+return () => {
+  listener.subscription.unsubscribe();
+};
     const refreshActiveTraps = async () => {
       const { count, error } = await supabase
         .from('tarpit_events')
@@ -353,7 +366,9 @@ export default function App() {
       void supabase.removeChannel(channel);
     };
   }, []);
-
+  if (!user) {
+    return <Login />;
+  }
   return (
     <div className={`min-h-screen ${theme.page} font-sans selection:bg-blue-500/20 overflow-hidden relative transition-colors duration-300`}>
       <Toaster
