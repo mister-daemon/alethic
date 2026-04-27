@@ -6,7 +6,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { supabase } from './lib/supabase';
 import Login from "./pages/Login";
-import { Shield, AlertTriangle, Activity, Terminal, Lock, WifiOff, Server, LayoutDashboard, History, MonitorSmartphone, Settings, PanelLeftClose, PanelLeftOpen, Moon, Sun } from 'lucide-react';
+import { Shield, AlertTriangle, Activity, Terminal, Lock, WifiOff, Server, LayoutDashboard, History, MonitorSmartphone, Settings, PanelLeftClose, PanelLeftOpen, Moon, Sun, LogOut } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Toaster, toast } from 'sonner';
 
@@ -88,7 +88,8 @@ function StatCard({
 
 export default function App() {
   const [user, setUser] = useState<any>(null);
-  const [events, setEvents] = useState<TarpitEvent[]>([]);
+  const [allEvents, setAllEvents] = useState<TarpitEvent[]>([]);
+  const [liveEvents, setLiveEvents] = useState<TarpitEvent[]>([]);
   const [isConnected, setIsConnected] = useState(false);
   const [lastAlert, setLastAlert] = useState<TarpitEvent | null>(null);
   const [isSimulating, setIsSimulating] = useState(false);
@@ -103,6 +104,9 @@ export default function App() {
   const [alertSearch, setAlertSearch] = useState('');
   const [alertStatusFilter, setAlertStatusFilter] = useState<'ALL' | 'CONTAINED' | 'PENDING' | 'TRIPPED'>('ALL');
   const [alertTimeFilter, setAlertTimeFilter] = useState<'ALL' | '24H' | '7D'>('ALL');
+  const [autoRefresh, setAutoRefresh] = useState(true);
+  const [showCriticalBanner, setShowCriticalBanner] = useState(true);
+  const [soundAlerts, setSoundAlerts] = useState(false);
 
   const theme = isDarkMode
     ? {
@@ -128,6 +132,15 @@ export default function App() {
       const response = await fetch('/api/simulate-attack', { method: 'POST' });
       if (!response.ok) {
         throw new Error(`Attack API failed: ${response.status}`);
+      }
+      const { error } = await supabase.from('tarpit_events').insert({
+        event_type: 'ALERT',
+        hostname: window.location.hostname || 'dashboard',
+        ip_address: '127.0.0.1',
+        status: 'TRIPPED',
+      });
+      if (error) {
+        console.error('Failed to write attack alert to Supabase:', error);
       }
       const data = await response.json();
       console.log('Attack triggered:', data);
@@ -157,13 +170,9 @@ export default function App() {
   const clearAlerts = async () => {
     setIsClearingAlerts(true);
     try {
-      const { error } = await supabase.from('tarpit_events').delete().neq('id', 0);
-      if (error) {
-        throw error;
-      }
-      setEvents([]);
+      setLiveEvents([]);
       setLastAlert(null);
-      toast.success('Alerts and event log cleared');
+      toast.success('Live attack log cleared');
     } catch (error) {
       console.error('Failed to clear alerts:', error);
       toast.error('Failed to clear alerts');
@@ -231,7 +240,7 @@ export default function App() {
   const getFilteredAlerts = () => {
     const now = Date.now();
     const query = alertSearch.trim().toLowerCase();
-    return events
+    return allEvents
       .filter((event) => event.event_type === 'ALERT')
       .filter((event) => (alertStatusFilter === 'ALL' ? true : (event.status || 'PENDING') === alertStatusFilter))
       .filter((event) => {
@@ -250,6 +259,40 @@ export default function App() {
         );
       })
       .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  };
+
+  const getDeviceRows = () => {
+    const latestByHost = new Map<string, TarpitEvent>();
+    const alertCounts = new Map<string, number>();
+    allEvents.forEach((row) => {
+      const host = (row.hostname || 'Unknown').trim();
+      const existing = latestByHost.get(host);
+      if (!existing || new Date(row.created_at).getTime() >= new Date(existing.created_at).getTime()) {
+        latestByHost.set(host, row);
+      }
+      if (row.event_type === 'ALERT') {
+        alertCounts.set(host, (alertCounts.get(host) ?? 0) + 1);
+      }
+    });
+    return Array.from(latestByHost.entries())
+      .map(([hostname, row]) => ({
+        hostname,
+        ip: row.ip_address || 'N/A',
+        status: row.status || 'PENDING',
+        lastSeen: row.created_at,
+        alerts: alertCounts.get(hostname) ?? 0,
+      }))
+      .sort((a, b) => new Date(b.lastSeen).getTime() - new Date(a.lastSeen).getTime());
+  };
+
+  const handleLogout = async () => {
+    const { error } = await supabase.auth.signOut();
+    if (error) {
+      toast.error('Failed to logout');
+      return;
+    }
+    setUser(null);
+    toast.success('Logged out');
   };
 
   useEffect(() => {
@@ -309,8 +352,7 @@ export default function App() {
       const { data, error } = await supabase
         .from('tarpit_events')
         .select('*')
-        .order('created_at', { ascending: false })
-        .limit(100);
+        .order('created_at', { ascending: false });
 
       if (error) {
         console.error('Failed to fetch initial events:', error);
@@ -318,7 +360,9 @@ export default function App() {
       }
 
       if (data) {
-        setEvents(data as TarpitEvent[]);
+        const rows = data as TarpitEvent[];
+        setAllEvents(rows);
+        setLiveEvents(rows.slice(0, 120));
       }
     };
 
@@ -339,11 +383,17 @@ export default function App() {
         (payload) => {
           // Append new event without refreshing
           const newEvent = payload.new as TarpitEvent;
-          setEvents((prevEvents) => [newEvent, ...prevEvents]);
+          setAllEvents((prevEvents) => [newEvent, ...prevEvents]);
+          setLiveEvents((prevEvents) => [newEvent, ...prevEvents].slice(0, 120));
           void refreshActiveTraps();
           void refreshDeviceStats();
           if (newEvent.event_type === 'ALERT') {
-            setLastAlert(newEvent);
+            if (showCriticalBanner) {
+              setLastAlert(newEvent);
+            }
+            if (soundAlerts) {
+              void new Audio('data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=').play().catch(() => {});
+            }
             toast.error(`Threat detected on ${newEvent.hostname || 'unknown host'}`, {
               description: 'Containment protocol engaged',
               duration: 5000,
@@ -362,6 +412,7 @@ export default function App() {
       });
 
     const trapPoller = window.setInterval(() => {
+      if (!autoRefresh) return;
       void refreshActiveTraps();
       void refreshDeviceStats();
     }, 10000);
@@ -372,7 +423,7 @@ export default function App() {
       window.clearInterval(trapPoller);
       void supabase.removeChannel(channel);
     };
-  }, []);
+  }, [autoRefresh, showCriticalBanner, soundAlerts]);
   if (!user) {
     return <Login />;
   }
@@ -440,6 +491,17 @@ export default function App() {
             >
               {isDarkMode ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
               {isDarkMode ? 'Light' : 'Dark'}
+            </button>
+            <button
+              onClick={handleLogout}
+              className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-[10px] uppercase font-bold transition-all ${
+                isDarkMode
+                  ? 'bg-[#111827] border-white/10 text-[#E5E7EB] hover:border-white/20'
+                  : 'bg-[#f6f8fd] border-[#d8deea] text-[#3a4557] hover:border-[#b9c4d8]'
+              }`}
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Logout
             </button>
           </div>
         </div>
@@ -515,12 +577,13 @@ export default function App() {
                 <section className={`border rounded-2xl p-8 min-h-[65vh] transition-colors duration-300 ${theme.surface}`}>
                   <h2 className="text-lg font-semibold tracking-tight">{activeTab}</h2>
                   <p className={`text-sm mt-2 ${theme.textMuted}`}>
-                    {activeTab === 'Alert History' && `Historical view loaded. ${events.length} recent events available.`}
+                    {activeTab === 'Alert History' && `Historical view loaded. ${allEvents.length} total events available.`}
                     {activeTab === 'Devices' && 'Live endpoint posture based on the latest status per hostname.'}
                     {activeTab === 'Settings' && 'Configure notifications, retention, and response automation policies here.'}
                   </p>
                   {activeTab === 'Devices' && (
-                    <div className="mt-6 grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div className="mt-6 space-y-4">
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                       <div className={`rounded-xl border p-4 ${theme.surfaceMuted}`}>
                         <p className="text-xs uppercase tracking-widest text-[#888]">Total Devices</p>
                         <p className="mt-2 text-2xl font-mono">{deviceStats.total}</p>
@@ -533,6 +596,61 @@ export default function App() {
                         <p className="text-xs uppercase tracking-widest text-[#888]">Isolated</p>
                         <p className="mt-2 text-2xl font-mono text-red-500">{deviceStats.isolated}</p>
                       </div>
+                      </div>
+                      <div className={`rounded-xl border overflow-hidden ${theme.surfaceMuted}`}>
+                        <table className="w-full text-left text-xs">
+                          <thead className={isDarkMode ? 'bg-[#0f172a] text-[#9CA3AF]' : 'bg-[#e9eef7] text-[#556175]'}>
+                            <tr>
+                              <th className="px-4 py-3">Hostname</th>
+                              <th className="px-4 py-3">IP</th>
+                              <th className="px-4 py-3">Status</th>
+                              <th className="px-4 py-3">Alerts</th>
+                              <th className="px-4 py-3">Last Seen</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {getDeviceRows().map((device) => (
+                              <tr key={device.hostname} className="border-t border-white/10">
+                                <td className="px-4 py-3 font-medium">{device.hostname}</td>
+                                <td className="px-4 py-3 font-mono">{device.ip}</td>
+                                <td className={`px-4 py-3 ${device.status === 'CONTAINED' ? 'text-[#EF4444]' : 'text-[#22C55E]'}`}>{device.status}</td>
+                                <td className="px-4 py-3">{device.alerts}</td>
+                                <td className="px-4 py-3">{formatTimestamp(device.lastSeen)}</td>
+                              </tr>
+                            ))}
+                            {getDeviceRows().length === 0 && (
+                              <tr>
+                                <td colSpan={5} className="px-4 py-6 text-center text-[#8b93a6]">No device telemetry yet.</td>
+                              </tr>
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                  {activeTab === 'Settings' && (
+                    <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <label className={`rounded-xl border p-4 flex items-center justify-between ${theme.surfaceMuted}`}>
+                        <div>
+                          <p className="text-sm font-semibold">Auto Refresh Metrics</p>
+                          <p className={`text-xs mt-1 ${theme.textMuted}`}>Refresh trap and device stats every 10s.</p>
+                        </div>
+                        <input type="checkbox" checked={autoRefresh} onChange={(e) => setAutoRefresh(e.target.checked)} />
+                      </label>
+                      <label className={`rounded-xl border p-4 flex items-center justify-between ${theme.surfaceMuted}`}>
+                        <div>
+                          <p className="text-sm font-semibold">Critical Alert Banner</p>
+                          <p className={`text-xs mt-1 ${theme.textMuted}`}>Show top-of-dashboard alert banner for new threats.</p>
+                        </div>
+                        <input type="checkbox" checked={showCriticalBanner} onChange={(e) => setShowCriticalBanner(e.target.checked)} />
+                      </label>
+                      <label className={`rounded-xl border p-4 flex items-center justify-between ${theme.surfaceMuted}`}>
+                        <div>
+                          <p className="text-sm font-semibold">Sound Alerts</p>
+                          <p className={`text-xs mt-1 ${theme.textMuted}`}>Play a short sound when new ALERT events arrive.</p>
+                        </div>
+                        <input type="checkbox" checked={soundAlerts} onChange={(e) => setSoundAlerts(e.target.checked)} />
+                      </label>
                     </div>
                   )}
                   {activeTab === 'Alert History' && (
@@ -674,7 +792,7 @@ export default function App() {
                   <StatCard
                     icon={<WifiOff className="w-4 h-4 text-[#EF4444]" />}
                     title="Containment"
-                    value={events.filter(e => e.status === 'CONTAINED').length}
+                    value={allEvents.filter(e => e.status === 'CONTAINED').length}
                     subtitle="Hosts isolated"
                     accentClass="text-[#EF4444]"
                     cardClass={theme.surface}
@@ -718,7 +836,7 @@ export default function App() {
                         </thead>
                         <tbody>
                           <AnimatePresence initial={false}>
-                            {events.map((event) => (
+                            {liveEvents.map((event) => (
                               <motion.tr 
                                 key={event.id}
                                 initial={{ opacity: 0, x: -10 }}
@@ -742,7 +860,7 @@ export default function App() {
                               </motion.tr>
                             ))}
                           </AnimatePresence>
-                          {events.length === 0 && (
+                          {liveEvents.length === 0 && (
                             <tr>
                               <td colSpan={5} className="p-12 text-center text-[#555] italic">
                                 <Server className="w-8 h-8 mx-auto mb-4 opacity-20" />
