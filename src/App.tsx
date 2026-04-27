@@ -108,6 +108,7 @@ export default function App() {
   const [showCriticalBanner, setShowCriticalBanner] = useState(true);
   const [soundAlerts, setSoundAlerts] = useState(false);
   const [pendingEvents, setPendingEvents] = useState<TarpitEvent[]>([]);
+  const [liveLogCutoffMs, setLiveLogCutoffMs] = useState<number | null>(null);
 
   const theme = isDarkMode
     ? {
@@ -193,6 +194,7 @@ export default function App() {
   const clearAlerts = async () => {
     setIsClearingAlerts(true);
     try {
+      setLiveLogCutoffMs(Date.now());
       setLiveEvents([]);
       setLastAlert(null);
       toast.success('Live attack log cleared');
@@ -316,7 +318,11 @@ export default function App() {
     });
     const merged = Array.from(byKey.values()).sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
     setAllEvents(merged);
-    setLiveEvents(merged.slice(0, 120));
+    const liveFiltered = merged.filter((row) => {
+      if (!liveLogCutoffMs) return true;
+      return new Date(row.created_at).getTime() > liveLogCutoffMs;
+    });
+    setLiveEvents(liveFiltered.slice(0, 120));
     setActiveTraps(merged.filter((row) => (row.status || 'PENDING') !== 'CONTAINED').length);
     setDeviceStats(computeDeviceStats(merged.map((row) => ({
       hostname: row.hostname,
@@ -328,7 +334,11 @@ export default function App() {
   const appendEvent = (newEvent: TarpitEvent) => {
     setAllEvents((prevEvents) => {
       const merged = [newEvent, ...prevEvents].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
-      setLiveEvents(merged.slice(0, 120));
+      const liveFiltered = merged.filter((row) => {
+        if (!liveLogCutoffMs) return true;
+        return new Date(row.created_at).getTime() > liveLogCutoffMs;
+      });
+      setLiveEvents(liveFiltered.slice(0, 120));
       setActiveTraps(merged.filter((row) => (row.status || 'PENDING') !== 'CONTAINED').length);
       setDeviceStats(computeDeviceStats(merged.map((row) => ({
         hostname: row.hostname,
@@ -465,7 +475,7 @@ export default function App() {
       window.clearInterval(trapPoller);
       void supabase.removeChannel(channel);
     };
-  }, [autoRefresh, showCriticalBanner, soundAlerts]);
+  }, [autoRefresh, showCriticalBanner, soundAlerts, liveLogCutoffMs]);
   if (!user) {
     return <Login />;
   }
