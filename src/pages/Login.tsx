@@ -43,7 +43,7 @@ export default function Login() {
           void handleAuth();
         }}
       >
-        <h1 className="text-2xl font-semibold tracking-tight uppercase">ALETIC Access</h1>
+        <h1 className="text-2xl font-semibold tracking-tight uppercase">ALETHIC Access</h1>
         <p className="text-xs uppercase tracking-[0.18em] text-[#9CA3AF] mt-2">
           Active Defense Command Center
         </p>

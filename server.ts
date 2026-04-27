@@ -189,7 +189,7 @@ async function startServer() {
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`
     ================================================
-    ALETIC V1.0 - ACTIVE DEFENSE COMMAND CENTER
+    ALETHIC V1.5 - ACTIVE DEFENSE COMMAND CENTER
     Server running on http://localhost:${PORT}
     ================================================
     `);

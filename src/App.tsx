@@ -505,8 +505,8 @@ export default function App() {
           <div className="flex items-center gap-3">
             <AleticLogo />
             <div>
-              <h1 className="text-xl font-semibold tracking-tight uppercase">ALETIC <span className="text-blue-400">v1.0</span></h1>
-              <p className="text-[10px] uppercase tracking-[0.22em] text-[#9CA3AF] font-mono">Active Defense Command Center</p>
+              <h1 className="text-xl font-semibold tracking-tight uppercase">ALETHIC <span className="text-blue-400">v1.5</span></h1>
+              <p className="text-[10px] uppercase tracking-[0.22em] text-[#9CA3AF] font-mono">Active Defence Command Center</p>
             </div>
           </div>
 
@@ -934,7 +934,7 @@ export default function App() {
       {/* Footer Decoration */}
       <footer className={`fixed bottom-0 left-0 w-full p-2 border-t flex justify-between items-center px-6 transition-colors duration-300 ${isDarkMode ? 'border-white/10 bg-[#0B1220]' : 'border-[#d8deea] bg-white'}`}>
         <div className={`text-[9px] uppercase tracking-[0.3em] ${theme.footerText}`}>
-          Project ALETIC // Cyber Defense // 2026
+          Project ALETHIC // Cyber Defense // 2026
         </div>
         <div className="flex gap-4">
           <div className="w-12 h-0.5 bg-[#3B82F6]/30" />
