@@ -325,6 +325,20 @@ export default function App() {
     }))));
   };
 
+  const appendEvent = (newEvent: TarpitEvent) => {
+    setAllEvents((prevEvents) => {
+      const merged = [newEvent, ...prevEvents].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+      setLiveEvents(merged.slice(0, 120));
+      setActiveTraps(merged.filter((row) => (row.status || 'PENDING') !== 'CONTAINED').length);
+      setDeviceStats(computeDeviceStats(merged.map((row) => ({
+        hostname: row.hostname,
+        status: row.status,
+        created_at: row.created_at,
+      }))));
+      return merged;
+    });
+  };
+
   const handleLogout = async () => {
     const { error } = await supabase.auth.signOut();
     if (error) {
@@ -389,12 +403,14 @@ export default function App() {
           return;
         }
 
-        // Keep optimistic/pending events visible instead of resetting to empty.
-        applyEvents([]);
+        // Keep current dashboard state if read paths return empty due visibility/RLS.
+        // Do not wipe existing log/history during polling.
+        if (allEvents.length === 0 && pendingEvents.length > 0) {
+          applyEvents([]);
+        }
         setIsConnected(false);
       } catch (error) {
         console.error('Event sync failed:', error);
-        applyEvents([]);
         setIsConnected(false);
       }
     };
@@ -413,9 +429,7 @@ export default function App() {
         (payload) => {
           // Append new event without refreshing
           const newEvent = payload.new as TarpitEvent;
-          setAllEvents((prevEvents) => [newEvent, ...prevEvents]);
-          setLiveEvents((prevEvents) => [newEvent, ...prevEvents].slice(0, 120));
-          void getEvents();
+          appendEvent(newEvent);
           if (newEvent.event_type === 'ALERT') {
             if (showCriticalBanner) {
               setLastAlert(newEvent);
@@ -451,7 +465,7 @@ export default function App() {
       window.clearInterval(trapPoller);
       void supabase.removeChannel(channel);
     };
-  }, [autoRefresh, showCriticalBanner, soundAlerts, pendingEvents]);
+  }, [autoRefresh, showCriticalBanner, soundAlerts]);
   if (!user) {
     return <Login />;
   }
