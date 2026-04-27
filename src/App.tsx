@@ -107,6 +107,7 @@ export default function App() {
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [showCriticalBanner, setShowCriticalBanner] = useState(true);
   const [soundAlerts, setSoundAlerts] = useState(false);
+  const [pendingEvents, setPendingEvents] = useState<TarpitEvent[]>([]);
 
   const theme = isDarkMode
     ? {
@@ -133,10 +134,32 @@ export default function App() {
       if (!response.ok) {
         throw new Error(`Attack API failed: ${response.status}`);
       }
-      const { error } = await supabase.from('tarpit_events').insert({
+      const optimisticEvent: TarpitEvent = {
+        id: -Date.now(),
         event_type: 'ALERT',
         hostname: window.location.hostname || 'dashboard',
         ip_address: '127.0.0.1',
+        status: 'TRIPPED',
+        created_at: new Date().toISOString(),
+      };
+      setPendingEvents((prev) => [optimisticEvent, ...prev].slice(0, 50));
+      const relayResponse = await fetch('/api/tarpit-event', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          event_type: 'ALERT',
+          hostname: optimisticEvent.hostname,
+          ip_address: optimisticEvent.ip_address,
+          status: optimisticEvent.status,
+        }),
+      });
+      if (!relayResponse.ok) {
+        console.error('Backend relay failed:', relayResponse.status);
+      }
+      const { error } = await supabase.from('tarpit_events').insert({
+        event_type: 'ALERT',
+        hostname: optimisticEvent.hostname,
+        ip_address: optimisticEvent.ip_address,
         status: 'TRIPPED',
       });
       if (error) {
@@ -286,10 +309,16 @@ export default function App() {
   };
 
   const applyEvents = (rows: TarpitEvent[]) => {
-    setAllEvents(rows);
-    setLiveEvents(rows.slice(0, 120));
-    setActiveTraps(rows.filter((row) => (row.status || 'PENDING') !== 'CONTAINED').length);
-    setDeviceStats(computeDeviceStats(rows.map((row) => ({
+    const byKey = new Map<string, TarpitEvent>();
+    [...rows, ...pendingEvents].forEach((row) => {
+      const key = `${row.created_at}|${row.hostname}|${row.event_type}|${row.status}`;
+      if (!byKey.has(key)) byKey.set(key, row);
+    });
+    const merged = Array.from(byKey.values()).sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+    setAllEvents(merged);
+    setLiveEvents(merged.slice(0, 120));
+    setActiveTraps(merged.filter((row) => (row.status || 'PENDING') !== 'CONTAINED').length);
+    setDeviceStats(computeDeviceStats(merged.map((row) => ({
       hostname: row.hostname,
       status: row.status,
       created_at: row.created_at,
@@ -334,27 +363,40 @@ export default function App() {
       setUser(session?.user ?? null);
     });
     const getEvents = async () => {
-      const { data, error } = await supabase
-        .from('tarpit_events')
-        .select('*')
-        .order('created_at', { ascending: false });
+      try {
+        // Prefer backend route (can use service role); fallback to direct client query.
+        const backendResponse = await fetch('/api/events');
+        if (backendResponse.ok) {
+          const payload = await backendResponse.json();
+          const backendRows = (payload?.events ?? []) as TarpitEvent[];
+          if (backendRows.length > 0) {
+            applyEvents(backendRows);
+            setIsConnected(true);
+            return;
+          }
+        }
 
-      if (!error && data && data.length > 0) {
-        applyEvents(data as TarpitEvent[]);
-        setIsConnected(true);
-        return;
-      }
+        const { data, error } = await supabase
+          .from('tarpit_events')
+          .select('*')
+          .order('created_at', { ascending: false });
+        if (error) {
+          console.error('Supabase event fetch failed:', error);
+        }
+        if (data && data.length > 0) {
+          applyEvents(data as TarpitEvent[]);
+          setIsConnected(true);
+          return;
+        }
 
-      const response = await fetch('/api/events');
-      if (!response.ok) {
-        if (error) console.error('Supabase event fetch failed:', error);
-        console.error('Backend event fetch failed:', response.status);
+        // Keep optimistic/pending events visible instead of resetting to empty.
+        applyEvents([]);
         setIsConnected(false);
-        return;
+      } catch (error) {
+        console.error('Event sync failed:', error);
+        applyEvents([]);
+        setIsConnected(false);
       }
-      const payload = await response.json();
-      applyEvents((payload?.events ?? []) as TarpitEvent[]);
-      setIsConnected(true);
     };
 
     void getEvents();
@@ -409,7 +451,7 @@ export default function App() {
       window.clearInterval(trapPoller);
       void supabase.removeChannel(channel);
     };
-  }, [autoRefresh, showCriticalBanner, soundAlerts]);
+  }, [autoRefresh, showCriticalBanner, soundAlerts, pendingEvents]);
   if (!user) {
     return <Login />;
   }
