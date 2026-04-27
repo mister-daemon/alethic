@@ -35,9 +35,16 @@ function resolveWslPythonCommand() {
 }
 
 function resolveSupabaseEnv() {
+  const supabaseUrl = (process.env.VITE_SUPABASE_URL ?? process.env.SUPABASE_URL ?? "").trim().replace(/\/+$/, "");
+  const supabaseKey = (process.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? process.env.SUPABASE_PUBLISHABLE_KEY ?? "").trim();
+
+  if (!supabaseUrl || !supabaseKey) {
+    throw new Error("Missing Supabase config. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in .env.local");
+  }
+
   return {
-    supabaseUrl: "https://nmabzyyareftzzeicalm.supabase.co",
-    supabaseKey: "YOUR_ANON_PUBLIC_KEY",
+    supabaseUrl,
+    supabaseKey,
   };
 }
 

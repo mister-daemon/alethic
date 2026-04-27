@@ -126,10 +126,15 @@ export default function App() {
     setIsSimulating(true);
     try {
       const response = await fetch('/api/simulate-attack', { method: 'POST' });
+      if (!response.ok) {
+        throw new Error(`Attack API failed: ${response.status}`);
+      }
       const data = await response.json();
       console.log('Attack triggered:', data);
+      toast.success('Attack simulation started');
     } catch (error) {
       console.error('Failed to trigger attack:', error);
+      toast.error('Failed to trigger attack');
     } finally {
       setTimeout(() => setIsSimulating(false), 2000);
     }
@@ -137,10 +142,15 @@ export default function App() {
 
   const startAgent = async () => {
     try {
-      await fetch('/api/start-agent', { method: 'POST' });
+      const response = await fetch('/api/start-agent', { method: 'POST' });
+      if (!response.ok) {
+        throw new Error(`Agent API failed: ${response.status}`);
+      }
       console.log('Agent started');
+      toast.success('Agent deployment triggered');
     } catch (error) {
       console.error('Failed to start agent:', error);
+      toast.error('Failed to deploy agent');
     }
   };
 
@@ -265,14 +275,10 @@ export default function App() {
     supabase.auth.getUser().then(({ data }) => {
       setUser(data.user);
     });
-    
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-  setUser(session?.user ?? null);
-});
 
-return () => {
-  listener.subscription.unsubscribe();
-};
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null);
+    });
     const refreshActiveTraps = async () => {
       const { count, error } = await supabase
         .from('tarpit_events')
@@ -362,6 +368,7 @@ return () => {
 
     // Cleanup on unmount
     return () => {
+      listener.subscription.unsubscribe();
       window.clearInterval(trapPoller);
       void supabase.removeChannel(channel);
     };

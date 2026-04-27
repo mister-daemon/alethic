@@ -10,14 +10,13 @@ import urllib.request
 from urllib.parse import urlparse
 
 # --- CONFIGURATION ---
-# SUPABASE_URL = (os.getenv("VITE_SUPABASE_URL") or "").strip().strip('"').strip("'")
-SUPABASE_URL="https://nmabzyyareftzzeicalm.supabase.co"
-SUPABASE_KEY="sb_publishable_A-qDFc58VSOu4G3Sf8csUA_ZpP4cvBx"
+SUPABASE_URL = (os.getenv("VITE_SUPABASE_URL") or os.getenv("SUPABASE_URL") or "").strip().strip('"').strip("'").rstrip("/")
+SUPABASE_KEY = (
+    os.getenv("VITE_SUPABASE_PUBLISHABLE_KEY")
+    or os.getenv("SUPABASE_PUBLISHABLE_KEY")
+    or ""
+).strip().strip('"').strip("'")
 LOCAL_EVENT_API = (os.getenv("LOCAL_EVENT_API") or "").strip().strip('"').strip("'")
-# SUPABASE_KEY = (
-#    os.getenv("VITE_SUPABASE_PUBLISHABLE_KEY")
-#    or ""
-#).strip().strip('"').strip("'")
 HONEYPOT_DIR = os.getenv("HONEYPOT_DIR", "demo_target")
 DECOY_TOKENS = [
     ("finance/financial_q1.xlsx", b"quarter,revenue,profit\nQ1,1298342,412334\n"),
