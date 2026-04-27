@@ -285,6 +285,17 @@ export default function App() {
       .sort((a, b) => new Date(b.lastSeen).getTime() - new Date(a.lastSeen).getTime());
   };
 
+  const applyEvents = (rows: TarpitEvent[]) => {
+    setAllEvents(rows);
+    setLiveEvents(rows.slice(0, 120));
+    setActiveTraps(rows.filter((row) => (row.status || 'PENDING') !== 'CONTAINED').length);
+    setDeviceStats(computeDeviceStats(rows.map((row) => ({
+      hostname: row.hostname,
+      status: row.status,
+      created_at: row.created_at,
+    }))));
+  };
+
   const handleLogout = async () => {
     const { error } = await supabase.auth.signOut();
     if (error) {
@@ -322,54 +333,31 @@ export default function App() {
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       setUser(session?.user ?? null);
     });
-    const refreshActiveTraps = async () => {
-      const { count, error } = await supabase
-        .from('tarpit_events')
-        .select('*', { count: 'exact', head: true })
-        .neq('status', 'CONTAINED');
-
-      if (error) {
-        console.error('Failed to refresh active traps count:', error);
-        return;
-      }
-
-      setActiveTraps(count ?? 0);
-    };
-
-    const refreshDeviceStats = async () => {
-      const { data, error } = await supabase
-        .from('tarpit_events')
-        .select('hostname,status,created_at');
-
-      if (error) {
-        console.error('Failed to refresh device stats:', error);
-        return;
-      }
-      setDeviceStats(computeDeviceStats((data as Pick<TarpitEvent, 'hostname' | 'status' | 'created_at'>[]) ?? []));
-    };
-
     const getEvents = async () => {
       const { data, error } = await supabase
         .from('tarpit_events')
         .select('*')
         .order('created_at', { ascending: false });
 
-      if (error) {
-        console.error('Failed to fetch initial events:', error);
+      if (!error && data && data.length > 0) {
+        applyEvents(data as TarpitEvent[]);
+        setIsConnected(true);
         return;
       }
 
-      if (data) {
-        const rows = data as TarpitEvent[];
-        setAllEvents(rows);
-        setLiveEvents(rows.slice(0, 120));
+      const response = await fetch('/api/events');
+      if (!response.ok) {
+        if (error) console.error('Supabase event fetch failed:', error);
+        console.error('Backend event fetch failed:', response.status);
+        setIsConnected(false);
+        return;
       }
+      const payload = await response.json();
+      applyEvents((payload?.events ?? []) as TarpitEvent[]);
+      setIsConnected(true);
     };
 
     void getEvents();
-    void refreshActiveTraps();
-    void refreshDeviceStats();
-    setIsConnected(true);
 
     const channel = supabase
       .channel('schema-db-changes')
@@ -385,8 +373,7 @@ export default function App() {
           const newEvent = payload.new as TarpitEvent;
           setAllEvents((prevEvents) => [newEvent, ...prevEvents]);
           setLiveEvents((prevEvents) => [newEvent, ...prevEvents].slice(0, 120));
-          void refreshActiveTraps();
-          void refreshDeviceStats();
+          void getEvents();
           if (newEvent.event_type === 'ALERT') {
             if (showCriticalBanner) {
               setLastAlert(newEvent);
@@ -413,8 +400,7 @@ export default function App() {
 
     const trapPoller = window.setInterval(() => {
       if (!autoRefresh) return;
-      void refreshActiveTraps();
-      void refreshDeviceStats();
+      void getEvents();
     }, 10000);
 
     // Cleanup on unmount
